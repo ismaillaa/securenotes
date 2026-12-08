@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+.env
+*.pem
+*.key
+*.tfstate*
+.terraform/
