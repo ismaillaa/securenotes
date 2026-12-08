@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureNotes</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #f4f5f7; margin: 0; padding: 40px 16px; color: #222; }
+    .card { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .sub { margin: 0 0 20px; color: #666; font-size: 14px; }
+    input, textarea { width: 100%; padding: 10px; margin: 6px 0; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+    textarea { resize: vertical; min-height: 70px; }
+    button { padding: 10px 16px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; font: inherit; }
+    button.secondary { background: #e5e7eb; color: #222; }
+    button.danger { background: #dc2626; padding: 4px 10px; font-size: 13px; }
+    .row { display: flex; gap: 8px; margin-top: 8px; }
+    .msg { margin-top: 12px; font-size: 14px; min-height: 18px; }
+    .msg.error { color: #dc2626; }
+    .msg.ok { color: #16a34a; }
+    ul { list-style: none; padding: 0; margin: 16px 0 0; }
+    li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid #eee; border-radius: 6px; margin-bottom: 8px; }
+    li small { display: block; color: #888; font-size: 12px; margin-top: 4px; }
+    .hidden { display: none; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔒 SecureNotes</h1>
+    <p class="sub">Application web sécurisée déployée sur Azure</p>
+
+    <!-- Écran de connexion -->
+    <section id="auth">
+      <input id="email" type="email" placeholder="Email" autocomplete="username">
+      <input id="password" type="password" placeholder="Mot de passe (8 caractères min.)" autocomplete="current-password">
+      <div class="row">
+        <button id="btnLogin">Se connecter</button>
+        <button id="btnRegister" class="secondary">Créer un compte</button>
+      </div>
+    </section>
+
+    <!-- Écran des notes -->
+    <section id="notes" class="hidden">
+      <div class="top">
+        <span id="who"></span>
+        <button id="btnLogout" class="secondary">Déconnexion</button>
+      </div>
+      <textarea id="content" placeholder="Nouvelle note..." maxlength="1000"></textarea>
+      <button id="btnAdd">Ajouter</button>
+      <ul id="list"></ul>
+    </section>
+
+    <p id="msg" class="msg"></p>
+  </div>
+
+  <script>
+    // Le front et l'API sont sur le même domaine (Nginx redirige /api vers l'API)
+    const API = "/api";
+    let token = sessionStorage.getItem("token"); // effacé à la fermeture de l'onglet
+
+    const $ = (id) => document.getElementById(id);
+
+    function show(text, type = "error") {
+      $("msg").textContent = text;
+      $("msg").className = "msg " + type;
+    }
+
+    async function call(path, method = "GET", body) {
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      const res = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      if (res.status === 401 && token) { logout(); throw new Error("Session expirée, reconnecte-toi"); }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Erreur " + res.status);
+      }
+      return res.status === 204 || res.status === 201 ? null : res.json();
+    }
+
+    function credentials() {
+      return { email: $("email").value, password: $("password").value };
+    }
+
+    $("btnRegister").onclick = async () => {
+      try { await call("/auth/register", "POST", credentials()); show("Compte créé, tu peux te connecter", "ok"); }
+      catch (e) { show(e.message); }
+    };
+
+    $("btnLogin").onclick = async () => {
+      try {
+        const data = await call("/auth/login", "POST", credentials());
+        token = data.token;
+        sessionStorage.setItem("token", token);
+        sessionStorage.setItem("email", $("email").value);
+        $("password").value = "";
+        render();
+      } catch (e) { show(e.message === "Erreur 401" ? "Email ou mot de passe incorrect" : e.message); }
+    };
+
+    $("btnAdd").onclick = async () => {
+      try { await call("/notes", "POST", { content: $("content").value }); $("content").value = ""; loadNotes(); }
+      catch (e) { show(e.message); }
+    };
+
+    $("btnLogout").onclick = logout;
+
+    function logout() {
+      token = null;
+      sessionStorage.clear();
+      render();
+    }
+
+    async function loadNotes() {
+      try {
+        const notes = await call("/notes");
+        const list = $("list");
+        list.innerHTML = "";
+        for (const n of notes) {
+          const li = document.createElement("li");
+          const text = document.createElement("div");
+          text.textContent = n.content; // textContent : protège contre le XSS
+          const date = document.createElement("small");
+          date.textContent = new Date(n.createdAt).toLocaleString("fr-FR");
+          text.appendChild(date);
+          const del = document.createElement("button");
+          del.className = "danger";
+          del.textContent = "Supprimer";
+          del.onclick = async () => { await call("/notes/" + n.id, "DELETE"); loadNotes(); };
+          li.append(text, del);
+          list.appendChild(li);
+        }
+        show("");
+      } catch (e) { show(e.message); }
+    }
+
+    function render() {
+      const logged = !!token;
+      $("auth").classList.toggle("hidden", logged);
+      $("notes").classList.toggle("hidden", !logged);
+      show("");
+      if (logged) {
+        $("who").textContent = sessionStorage.getItem("email") || "";
+        loadNotes();
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
