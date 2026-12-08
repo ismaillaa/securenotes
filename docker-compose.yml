@@ -1,0 +1,37 @@
+services:
+  # Point d'entrée unique : seul conteneur exposé
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./front:/usr/share/nginx/html:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # API .NET : pas de port publié, joignable seulement via Nginx
+  api:
+    build: ./api
+    environment:
+      Jwt__Key: ${JWT_KEY}
+      ConnectionStrings__Default: ${DB_CONNECTION}
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  # PostgreSQL : uniquement pour le test sur PC (profil "local")
+  # Sur Azure, la BD est sur la VM3
+  db:
+    image: postgres:16-alpine
+    profiles: ["local"]
+    environment:
+      POSTGRES_DB: securenotes
+      POSTGRES_USER: securenotes
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+
+volumes:
+  dbdata:
