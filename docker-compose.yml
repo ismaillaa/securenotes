@@ -17,6 +17,8 @@ services:
     environment:
       Jwt__Key: ${JWT_KEY}
       ConnectionStrings__Default: ${DB_CONNECTION}
+      Admin__Email: ${ADMIN_EMAIL}
+      Admin__Password: ${ADMIN_PASSWORD}
     expose:
       - "8080"
     restart: unless-stopped
